@@ -17,6 +17,10 @@ The frozen statement asks whether, for every fixed `k ≥ 3`, the minimum redund
   linear encoder); hence `one_le_minBatchRedundancy : 1 ≤ r_B(n, k)`.
 * `parity_isBatchCode` + `minBatchRedundancy_two` (regression, the solved case `k = 2`):
   the single-parity code is a `2`-batch code, and `r_B(n, 2) = 1` exactly for every `n ≥ 1`.
+* `isBatchCode_mono_k` / `minBatchRedundancy_mono_k`: a `k`-batch code is a `k'`-batch code
+  for `k' ≤ k`, so `r_B(n, ·)` is monotone in the batch size (`n ≥ 1`).
+* `isBatchCode_succ_length` / `isBatchCode_succ_redundancy`: padding with an always-zero
+  coordinate, so achievable redundancies are upward closed.
 
 ## Not certified
 * The `Ω(√n)` lower bound for `k ≥ 3` (Rao–Vardy 2016, Wootters 2016), the `Θ(√n)` results for
@@ -209,5 +213,93 @@ theorem parity_isBatchCode (n : ℕ) : IsLinearBinaryBatchCode n (n + 1) 2 := by
 /-- **Regression (solved case `k = 2`):** `r_B(n, 2) = 1` for every `n ≥ 1`. -/
 theorem minBatchRedundancy_two {n : ℕ} (hn : 0 < n) : minBatchRedundancy n 2 = 1 :=
   le_antisymm (Nat.sInf_le (parity_isBatchCode n)) (one_le_minBatchRedundancy hn le_rfl)
+
+/-! ### Monotonicity in the batch size -/
+
+/-- A `k`-batch code is also a `k'`-batch code for every `k' ≤ k`: extend a
+`k'`-request arbitrarily to a `k`-request and keep the first `k'` recovery
+sets. Hence serving more simultaneous requests is never easier. -/
+theorem isBatchCode_mono_k {n N k k' : ℕ} (hn : 0 < n) (hk : k' ≤ k)
+    (h : IsLinearBinaryBatchCode n N k) : IsLinearBinaryBatchCode n N k' := by
+  obtain ⟨enc, henc⟩ := h
+  refine ⟨enc, fun req => ?_⟩
+  let reqExt : Fin k → Fin n := fun t =>
+    if ht : t.1 < k' then req ⟨t.1, ht⟩ else ⟨0, hn⟩
+  obtain ⟨R, dec, hdisj, hloc, hdec⟩ := henc reqExt
+  refine ⟨fun t => R (Fin.castLE hk t), fun t => dec (Fin.castLE hk t), ?_, ?_, ?_⟩
+  · intro t₁ t₂ hne j hj
+    exact hdisj _ _ (fun heq => hne (Fin.ext (by
+      have := congrArg Fin.val heq
+      simpa using this))) j hj
+  · intro t c₁ c₂ hc
+    exact hloc _ c₁ c₂ hc
+  · intro x t
+    have hreq : reqExt (Fin.castLE hk t) = req t := by
+      simp only [reqExt, Fin.val_castLE]
+      simp [t.2]
+    rw [← hreq]
+    exact hdec x _
+
+/-- Minimum redundancy is monotone in the batch size: `r_B(n, k') ≤ r_B(n, k)`
+for `k' ≤ k` and `n ≥ 1`. In particular the `Ω(√n)` question for `k ≥ 3`
+sits above the exact values `r_B(n, 1) = 0` and `r_B(n, 2) = 1`. -/
+theorem minBatchRedundancy_mono_k {n k k' : ℕ} (hn : 0 < n) (hk : k' ≤ k) :
+    minBatchRedundancy n k' ≤ minBatchRedundancy n k := by
+  have hne : { r : ℕ | IsLinearBinaryBatchCode n (n + r) k }.Nonempty :=
+    ⟨_, repetition_isBatchCode hn k⟩
+  have hmem := Nat.sInf_mem hne
+  exact Nat.sInf_le (isBatchCode_mono_k hn hk hmem)
+
+/-! ### Padding with a dummy coordinate -/
+
+/-- Appending an always-zero coordinate to a batch code gives a batch code
+of length `N + 1`: recovery sets and decoders simply ignore the new bit. -/
+theorem isBatchCode_succ_length {n N k : ℕ}
+    (h : IsLinearBinaryBatchCode n N k) : IsLinearBinaryBatchCode n (N + 1) k := by
+  obtain ⟨enc, henc⟩ := h
+  let enc' : (Fin n → ZMod 2) →ₗ[ZMod 2] (Fin (N + 1) → ZMod 2) :=
+    { toFun := fun x j => if hj : j.1 < N then enc x ⟨j.1, hj⟩ else 0
+      map_add' := fun x y => by
+        funext j
+        by_cases hj : j.1 < N <;> simp [hj]
+      map_smul' := fun a x => by
+        funext j
+        by_cases hj : j.1 < N <;> simp [hj] }
+  have henc' : ∀ (x : Fin n → ZMod 2) (j : Fin N),
+      enc' x (Fin.castSucc j) = enc x j := by
+    intro x j
+    simp [enc', j.2]
+  refine ⟨enc', fun req => ?_⟩
+  obtain ⟨R, dec, hdisj, hloc, hdec⟩ := henc req
+  refine ⟨fun t => (R t).image Fin.castSucc,
+    fun t c => dec t (fun j => c (Fin.castSucc j)), ?_, ?_, ?_⟩
+  · intro t₁ t₂ hne j ⟨h₁, h₂⟩
+    rw [Finset.mem_image] at h₁ h₂
+    obtain ⟨j₁, hj₁, rfl⟩ := h₁
+    obtain ⟨j₂, hj₂, hcast⟩ := h₂
+    have : j₁ = j₂ := Fin.castSucc_injective _ hcast.symm
+    exact hdisj t₁ t₂ hne j₁ ⟨hj₁, this ▸ hj₂⟩
+  · intro t c₁ c₂ hc
+    apply hloc
+    intro j hj
+    exact hc (Fin.castSucc j) (Finset.mem_image_of_mem _ hj)
+  · intro x t
+    have : (fun j => enc' x (Fin.castSucc j)) = enc x := funext (henc' x)
+    show dec t (fun j => enc' x (Fin.castSucc j)) = x (req t)
+    rw [this]
+    exact hdec x t
+
+/-- Achievable redundancies are upward closed: if redundancy `r` is
+achievable then so is `r + 1` (pad with a dummy coordinate). Together with
+`minBatchRedundancy_le_repetition` this says the defining set of
+`minBatchRedundancy` is a nonempty upward-closed set of naturals, so the
+`sInf` is its least element and every larger redundancy is achievable. -/
+theorem isBatchCode_succ_redundancy {n r k : ℕ}
+    (h : IsLinearBinaryBatchCode n (n + r) k) :
+    IsLinearBinaryBatchCode n (n + (r + 1)) k := by
+  have hpad := isBatchCode_succ_length h
+  have heq : n + r + 1 = n + (r + 1) := by omega
+  rwa [heq] at hpad
+
 
 end InfoTheory.Known.Certificates.BatchCodesOptimalRedundancy
