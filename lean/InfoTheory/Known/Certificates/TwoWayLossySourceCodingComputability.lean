@@ -19,6 +19,13 @@ thresholds `D₁ = a₁/b₁, D₂ = a₂/b₂`.
   `twoWayLossyMinSumRate` is a genuine infimum on a nonempty, bounded-below set.
 * `instance_bounds` — `0 ≤ R_sum* ≤ log₂ (k₁ · k₂)` for every rational instance quantified in
   `Statement`.
+* `isTwoWayLossySumRateAchievable_mono_rate`,
+  `isTwoWayLossySumRateAchievable_mono_distortion` — achievability is monotone in the
+  sum-rate and in each distortion threshold (same protocol).
+* `twoWayLossyMinSumRate_antitone_distortion` — hence `R_sum*` is antitone in each
+  distortion threshold.
+* `isTwoWayLossySumRateAchievable_minSumRate` — the infimum rate `R_sum*` itself is
+  achievable (take an achievable rate within `ε / 2` of the infimum).
 -/
 
 open scoped BigOperators
@@ -178,5 +185,76 @@ theorem instance_bounds {k₁ k₂ : ℕ} (w : Fin k₁ → Fin k₂ → ℕ)
   refine ⟨twoWayLossyMinSumRate_nonneg _ _ _ hd₁' hd₂' hD₁ hD₂, ?_⟩
   simpa using twoWayLossyMinSumRate_le (sourceOfWeights w hw)
     (distOfTable d₁) (distOfTable d₂) hd₁' hd₂' hD₁ hD₂
+
+/-- Achievability is monotone in the sum-rate: the same protocol meets a larger
+    rate budget, since `max 1 ⌊2 ^ (n * (R + ε))⌋₊` is monotone in `R`. -/
+theorem isTwoWayLossySumRateAchievable_mono_rate
+    (P : ProbDist (X₁ × X₂)) (d₁ : Distortion X₁ X₁) (d₂ : Distortion X₂ X₂)
+    {D₁ D₂ R R' : ℝ} (hR : R ≤ R')
+    (h : IsTwoWayLossySumRateAchievable P d₁ d₂ D₁ D₂ R) :
+    IsTwoWayLossySumRateAchievable P d₁ d₂ D₁ D₂ R' := by
+  refine ⟨le_trans h.1 hR, fun ε hε => ?_⟩
+  obtain ⟨q, hq, N, hN, hn⟩ := h.2 ε hε
+  refine ⟨q, hq, N, hN, fun n hnN => ?_⟩
+  obtain ⟨M, stepA, stepB, dec₁, dec₂, hM, hprod, hdist₁, hdist₂⟩ := hn n hnN
+  refine ⟨M, stepA, stepB, dec₁, dec₂, hM, le_trans hprod ?_, hdist₁, hdist₂⟩
+  have hfloor : Nat.floor ((2 : ℝ) ^ ((n : ℝ) * (R + ε))) ≤
+      Nat.floor ((2 : ℝ) ^ ((n : ℝ) * (R' + ε))) :=
+    Nat.floor_mono (Real.rpow_le_rpow_of_exponent_le (by norm_num)
+      (mul_le_mul_of_nonneg_left (by linarith) (Nat.cast_nonneg n)))
+  exact Nat.max_le.mpr ⟨Nat.le_max_left _ _, le_trans hfloor (Nat.le_max_right _ _)⟩
+
+/-- Achievability is monotone in each distortion threshold: the same protocol
+    meets looser distortion budgets. -/
+theorem isTwoWayLossySumRateAchievable_mono_distortion
+    (P : ProbDist (X₁ × X₂)) (d₁ : Distortion X₁ X₁) (d₂ : Distortion X₂ X₂)
+    {D₁ D₂ D₁' D₂' R : ℝ} (hD₁ : D₁ ≤ D₁') (hD₂ : D₂ ≤ D₂')
+    (h : IsTwoWayLossySumRateAchievable P d₁ d₂ D₁ D₂ R) :
+    IsTwoWayLossySumRateAchievable P d₁ d₂ D₁' D₂' R := by
+  refine ⟨h.1, fun ε hε => ?_⟩
+  obtain ⟨q, hq, N, hN, hn⟩ := h.2 ε hε
+  refine ⟨q, hq, N, hN, fun n hnN => ?_⟩
+  obtain ⟨M, stepA, stepB, dec₁, dec₂, hM, hprod, hdist₁, hdist₂⟩ := hn n hnN
+  exact ⟨M, stepA, stepB, dec₁, dec₂, hM, hprod, by linarith, by linarith⟩
+
+/-- The minimum sum-rate is antitone in each distortion threshold: looser
+    distortion budgets cannot require a larger sum-rate. -/
+theorem twoWayLossyMinSumRate_antitone_distortion [Nonempty X₁] [Nonempty X₂]
+    (P : ProbDist (X₁ × X₂)) (d₁ : Distortion X₁ X₁) (d₂ : Distortion X₂ X₂)
+    (hd₁ : ∀ x, d₁.dist x x = 0) (hd₂ : ∀ y, d₂.dist y y = 0)
+    {D₁ D₂ D₁' D₂' : ℝ} (hD₁ : 0 ≤ D₁) (hD₂ : 0 ≤ D₂)
+    (h₁ : D₁ ≤ D₁') (h₂ : D₂ ≤ D₂') :
+    twoWayLossyMinSumRate P d₁ d₂ D₁' D₂' ≤ twoWayLossyMinSumRate P d₁ d₂ D₁ D₂ := by
+  unfold twoWayLossyMinSumRate
+  apply csInf_le_csInf
+  · exact ⟨0, fun _ hR => hR.1⟩
+  · exact ⟨_, isTwoWayLossySumRateAchievable_uncoded P d₁ d₂ hd₁ hd₂ hD₁ hD₂⟩
+  · intro R hR
+    exact isTwoWayLossySumRateAchievable_mono_distortion P d₁ d₂ h₁ h₂ hR
+
+/-- The infimum rate itself is achievable: for each `ε > 0`, some achievable
+    rate lies within `ε / 2` of the infimum, and its protocol at tolerance
+    `ε / 2` meets the infimum rate at tolerance `ε`. -/
+theorem isTwoWayLossySumRateAchievable_minSumRate [Nonempty X₁] [Nonempty X₂]
+    (P : ProbDist (X₁ × X₂)) (d₁ : Distortion X₁ X₁) (d₂ : Distortion X₂ X₂)
+    (hd₁ : ∀ x, d₁.dist x x = 0) (hd₂ : ∀ y, d₂.dist y y = 0)
+    {D₁ D₂ : ℝ} (hD₁ : 0 ≤ D₁) (hD₂ : 0 ≤ D₂) :
+    IsTwoWayLossySumRateAchievable P d₁ d₂ D₁ D₂
+      (twoWayLossyMinSumRate P d₁ d₂ D₁ D₂) := by
+  refine ⟨twoWayLossyMinSumRate_nonneg P d₁ d₂ hd₁ hd₂ hD₁ hD₂, fun ε hε => ?_⟩
+  have hne : ({ R : ℝ | IsTwoWayLossySumRateAchievable P d₁ d₂ D₁ D₂ R }).Nonempty :=
+    ⟨_, isTwoWayLossySumRateAchievable_uncoded P d₁ d₂ hd₁ hd₂ hD₁ hD₂⟩
+  have hlt : twoWayLossyMinSumRate P d₁ d₂ D₁ D₂ <
+      twoWayLossyMinSumRate P d₁ d₂ D₁ D₂ + ε / 2 := by linarith
+  obtain ⟨R, hRach, hRlt⟩ := exists_lt_of_csInf_lt hne hlt
+  obtain ⟨q, hq, N, hN, hn⟩ := hRach.2 (ε / 2) (by linarith)
+  refine ⟨q, hq, N, hN, fun n hnN => ?_⟩
+  obtain ⟨M, stepA, stepB, dec₁, dec₂, hM, hprod, hdist₁, hdist₂⟩ := hn n hnN
+  refine ⟨M, stepA, stepB, dec₁, dec₂, hM, le_trans hprod ?_, by linarith, by linarith⟩
+  have hfloor : Nat.floor ((2 : ℝ) ^ ((n : ℝ) * (R + ε / 2))) ≤
+      Nat.floor ((2 : ℝ) ^ ((n : ℝ) * (twoWayLossyMinSumRate P d₁ d₂ D₁ D₂ + ε))) :=
+    Nat.floor_mono (Real.rpow_le_rpow_of_exponent_le (by norm_num)
+      (mul_le_mul_of_nonneg_left (by linarith) (Nat.cast_nonneg n)))
+  exact Nat.max_le.mpr ⟨Nat.le_max_left _ _, le_trans hfloor (Nat.le_max_right _ _)⟩
 
 end InfoTheory.Known.Certificates.TwoWayLossySourceCodingComputability
